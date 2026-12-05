@@ -31,17 +31,19 @@ jobs:
         working-directory: apps/linows
         run: cargo +stable build --release --locked -p lookapp --target x86_64-pc-windows-msvc
 
-      - name: Stage and validate portable files
+      - name: Check Look version
+        shell: bash
+        working-directory: apps/linows
+        run: |
+          version="$(target/x86_64-pc-windows-msvc/release/lookapp.exe --version)"
+          printf '%s\n' "$version"
+          [[ "$version" =~ ^lookapp\ [0-9] ]]
+
+      - name: Stage portable files
         run: |
           $stage = 'portable'
           New-Item -ItemType Directory -Path $stage | Out-Null
           Copy-Item apps/linows/target/x86_64-pc-windows-msvc/release/lookapp.exe,LICENSE -Destination $stage
-          $version = & "./$stage/lookapp.exe" --version
-          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^lookapp \d') {
-            throw "Unexpected Look version output: $version"
-          }
-          Write-Host $version
-
           @"
           Extract this ZIP and run lookapp.exe. Look uses its normal Windows profile for settings and data.
           To update this build, download a newer ZIP from the fork.
