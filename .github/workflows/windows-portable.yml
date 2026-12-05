@@ -1,0 +1,61 @@
+name: Windows Portable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable x86_64-pc-windows-msvc
+
+      - name: Build Look
+        working-directory: apps/linows
+        run: cargo +stable build --release --locked -p lookapp --target x86_64-pc-windows-msvc
+
+      - name: Stage and validate portable files
+        run: |
+          $stage = 'portable'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item apps/linows/target/x86_64-pc-windows-msvc/release/lookapp.exe,LICENSE -Destination $stage
+          $version = & "./$stage/lookapp.exe" --version
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^lookapp \d') {
+            throw "Unexpected Look version output: $version"
+          }
+          Write-Host $version
+
+          @"
+          Extract this ZIP and run lookapp.exe. Look uses its normal Windows profile for settings and data.
+          To update this build, download a newer ZIP from the fork.
+          Source: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA
+          "@ | Set-Content "$stage/README.txt" -Encoding utf8
+
+          Get-ChildItem $stage -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content "$stage/SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: Look-windows-x64-portable
+          path: portable/
+          if-no-files-found: error
